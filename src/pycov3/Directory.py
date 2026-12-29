@@ -81,6 +81,11 @@ class SamDir(Directory):
         return [s for s in self.files if s.bin_name == bin_name]
 
 
+def _configure_worker_logging(log_level: int) -> None:
+    logging.basicConfig()
+    logging.getLogger().setLevel(log_level)
+
+
 def write_cov3(x: Tuple[Cov3File, List[SamFile], FastaFile, Dict[str, int]]) -> None:
     x[0].write(x[1], x[2], x[3])
 
@@ -121,7 +126,10 @@ class Cov3Dir(Directory):
             for x in self.files
         ]
 
-        with Pool(threads) as p:
+        log_level = logging.getLogger().getEffectiveLevel()
+        with Pool(
+            threads, initializer=_configure_worker_logging, initargs=(log_level,)
+        ) as p:
             p.map(write_cov3, write_info)
 
     def get_bin(self, bin_name: str) -> Cov3File:

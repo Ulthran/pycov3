@@ -42,18 +42,32 @@ class Cov3Generator:
                 contig_name, seq, self.sample, self.bin_name, **self.window_params
             )
             logging.debug(f"Current contig: {contig_name}")
+            if not contig.windows:
+                logging.debug(
+                    f"Skipping contig {contig_name} (length {contig.seq_len}): "
+                    f"too short for window_size={contig.window_size} and "
+                    f"edge_length={contig.edge_length}"
+                )
 
             for name, line in next_lines.items():
                 mut_line = line
                 coverages = {}
+                read_count = 0
                 while True:
                     if not mut_line:
+                        logging.debug(
+                            f"SAM {name} exhausted after {read_count} reads on {contig_name}"
+                        )
                         break  # Generator is exhausted
                     if mut_line["reference_name"] == "*":
-                        next_lines[name] = {}
+                        mut_line = {}
+                        logging.debug(
+                            f"SAM {name} has no more mapped reads after {read_count} reads on {contig_name}"
+                        )
                         break  # SAM file has no more mapped reads
                     if mut_line["reference_name"] != contig_name:
                         break  # This contig is unmapped by this SAM file
+                    read_count += 1
                     if contig.windows:
                         coverages = self.__update_coverages(
                             coverages,
@@ -73,11 +87,22 @@ class Cov3Generator:
                         contig.edge_length,
                         contig.window_size,
                         contig.window_step,
+                        sample=name,
                     ):
                         info["sample"] = name
                         info["contig"] = contig_name
                         info["length"] = contig.seq_len
                         yield info
+                elif contig.windows:
+                    if read_count == 0:
+                        logging.debug(
+                            f"Skipping contig {contig_name} for sample {name}: no mapped reads"
+                        )
+                    else:
+                        logging.debug(
+                            f"Skipping contig {contig_name} for sample {name}: "
+                            f"0 of {read_count} reads passed coverage filters"
+                        )
 
     def __update_coverages(
         self,
@@ -120,6 +145,7 @@ class Cov3Generator:
         edge_length: int,
         window_size: int,
         window_step: int,
+        sample: str = "",
     ) -> List[Dict[str, float]]:
         first_i = contig.windows[0].start
         last_i = contig.windows[-1].end
@@ -150,8 +176,23 @@ class Cov3Generator:
                         {"log_cov": log_cov, "GC_content": gc_content}
                     )
 
-        if n >= self.min_window_count and len(qualified_info) == n:
+        sample_label = f" for sample {sample}" if sample else ""
+        low_cov_windows = n - len(qualified_info)
+        if n > 0 and low_cov_windows > 0:
+            pct_low = (low_cov_windows / n) * 100
+            logging.debug(
+                f"Contig {contig.name}{sample_label}: excluded {low_cov_windows} of {n} "
+                f"({pct_low:.1f}%) windows with coverage <= {self.min_cov_window}"
+            )
+
+        if len(qualified_info) >= self.min_window_count:
             return qualified_info
+
+        logging.warning(
+            f"Skipping contig {contig.name}{sample_label}: only {len(qualified_info)} of {n} "
+            f"windows exceeded min coverage {self.min_cov_window} "
+            f"(minimum required: {self.min_window_count})"
+        )
         return []
 
     @staticmethod
