@@ -1,6 +1,7 @@
+import logging
 import os
 from pathlib import Path
-from src.pycov3.Directory import Cov3Dir
+from src.pycov3.Directory import Cov3Dir, _configure_worker_logging
 
 window_params = {
     "window_size": 500,
@@ -36,3 +37,13 @@ def test_cov3_dir_get_bin():
     cov3_dir = Cov3Dir(temp_dir, False, fns, window_params, coverage_params)
 
     assert cov3_dir.get_bin("001").bin_name == "001"
+
+
+def test_configure_worker_logging():
+    root_logger = logging.getLogger()
+    previous_level = root_logger.level
+    try:
+        _configure_worker_logging(logging.DEBUG)
+        assert root_logger.getEffectiveLevel() == logging.DEBUG
+    finally:
+        root_logger.setLevel(previous_level)
